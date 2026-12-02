@@ -161,15 +161,21 @@ const ContactSchema = new mongoose.Schema(
     EngagementPoints: { type: Number, default: 0, index: true },
 
     // ── NeverBounce email verification ────────────────────────────────────────
-    never_bounce: {
-      id: { type: String, trim: true },
-      status: {
-        type: String,
-        trim: true,
-        enum: ["valid", "invalid", "disposable", "catchall", "unknown", null],
-        default: null,
+    // Array so multiple emails per contact can each be verified independently.
+    // Each entry: { email, email_field, status, id }
+    never_bounce: [
+      {
+        email:       { type: String, trim: true, lowercase: true },
+        email_field: { type: String, trim: true },
+        status: {
+          type: String,
+          trim: true,
+          enum: ["valid", "invalid", "disposable", "catchall", "unknown", null],
+          default: null,
+        },
+        id: { type: String, trim: true },
       },
-    },
+    ],
 
     // ── Miscellaneous flexible data ───────────────────────────────────────────
     misc: { type: Object, default: {} },
