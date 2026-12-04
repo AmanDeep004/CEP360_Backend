@@ -99,15 +99,16 @@ const CONTACT_ONLY_FIELDS = new Set([
   "Job_Seniority_Tertiary",
   "Job_Title",
   "Gender",
+  // Denormalized from Company after MasterDB migration
+  "Industry",
+  "Sub_Industry",
+  "Company_Segment",
+  "Employees_Range",
+  "Turnover_Range",
 ]);
 
 /** Company fields that require $lookup — mapped to company_info.* */
 const COMPANY_FIELD_MAP = {
-  Industry: "company_info.Industry",
-  Sub_Industry: "company_info.Sub_Industry",
-  Company_Segment: "company_info.Company_Segment",
-  Employees_Range: "company_info.Employees_Range",
-  Turnover_Range: "company_info.Turnover_Range",
 };
 
 /**
@@ -3479,18 +3480,19 @@ const getClientMatchEntries = asyncHandler(async (req, res, next) => {
 // ─── Dynamic cross-tab endpoint ───────────────────────────────────────────────
 // Maps user-facing field keys → MongoDB field expressions + whether a $lookup is needed
 const CROSS_TAB_FIELD_MAP = {
-  Industry:        { expr: "$company_info.Industry",        needsLookup: true  },
-  Sub_Industry:    { expr: "$company_info.Sub_Industry",    needsLookup: true  },
-  Turnover_Range:  { expr: "$company_info.Turnover_Range",  needsLookup: true  },
-  Employees_Range: { expr: "$company_info.Employees_Range", needsLookup: true  },
-  Company_Segment: { expr: "$company_info.Company_Segment", needsLookup: true  },
-  Job_Seniority:   { expr: "$Job_Seniority",                needsLookup: false },
-  Job_Function:    { expr: "$Job_Function",                 needsLookup: false },
-  Gender:          { expr: "$Gender",                       needsLookup: false, allowedValues: ["Male", "Female"] },
-  Contact_City:    { expr: "$Contact_City",                 needsLookup: false },
-  Contact_Region:  { expr: "$Contact_Region",               needsLookup: false },
-  Contact_State:   { expr: "$Contact_State",                needsLookup: false },
-  Contact_Country: { expr: "$Contact_Country",              needsLookup: false },
+  // Denormalized onto Contact after MasterDB migration — no $lookup needed
+  Industry:        { expr: "$Industry",        needsLookup: false },
+  Sub_Industry:    { expr: "$Sub_Industry",    needsLookup: false },
+  Turnover_Range:  { expr: "$Turnover_Range",  needsLookup: false },
+  Employees_Range: { expr: "$Employees_Range", needsLookup: false },
+  Company_Segment: { expr: "$Company_Segment", needsLookup: false },
+  Job_Seniority:   { expr: "$Job_Seniority",   needsLookup: false },
+  Job_Function:    { expr: "$Job_Function",     needsLookup: false },
+  Gender:          { expr: "$Gender",           needsLookup: false, allowedValues: ["Male", "Female"] },
+  Contact_City:    { expr: "$Contact_City",     needsLookup: false },
+  Contact_Region:  { expr: "$Contact_Region",   needsLookup: false },
+  Contact_State:   { expr: "$Contact_State",    needsLookup: false },
+  Contact_Country: { expr: "$Contact_Country",  needsLookup: false },
 };
 
 // Wraps a field expression to always produce a string, never an object/null/array
