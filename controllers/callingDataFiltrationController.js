@@ -22,6 +22,7 @@ import {
   unsubscribeMatchJob,
 } from "../utils/matchJobStore.js";
 import { buildDbIndex, matchBatch } from "../services/companyMatcher.js";
+import { verifyEmailBatch, BATCH_SIZE as NB_BATCH_SIZE } from "../services/neverBounceService.js";
 
 const { asyncHandler, sendError, sendResponse } = errorHandler;
 
@@ -222,6 +223,7 @@ const ASSIGN_PROJECT = {
   DND_Account_Tag: 1,
   Last_Engagement_Details: 1,
   EngagementPoints: 1,
+  never_bounce: 1,
   "company_info._id": 1,
   "company_info.Company_Name": 1,
   "company_info.Company_ID_Kestone": 1,
@@ -353,6 +355,7 @@ function mapContactToEntry(
       clientCompanyName: meta.clientCompanyName || "",
       masterDbMatchedCompanyName: meta.masterDbMatchedCompanyName || "",
     },
+    never_bounce: row.never_bounce || [],
   };
 }
 
@@ -3923,6 +3926,232 @@ const downloadFilteredData = asyncHandler(async (req, res, next) => {
   }
 });
 
+// ── NeverBounce Sync ──────────────────────────────────────────────────────────
+const EMAIL_FIELDS = ["Office_Email_1", "Office_Email_2", "Personal_Email1", "Personal_Email2"];
+
+/**
+ * Async runner — called after the HTTP response is sent.
+ * Stages:
+ *   1. Find CallingData contacts with no never_bounce data
+ *   2. Check which already have data in MasterDB → quick-sync them (free)
+ *   3. For the rest → call NeverBounce API in batches of NB_BATCH_SIZE
+ *   4. bulkWrite results to MasterDB + CallingData
+ */
+async function runNeverBounceSync(jobId, campaignId) {
+  // CampaignId is stored as a plain String in CallingData — do NOT cast to ObjectId
+  const campaignIdStr = String(campaignId);
+
+  // ── Stage 1: find contacts without never_bounce data ──────────────────────
+  updateMatchJob(jobId, "Finding contacts without NeverBounce data…", 2);
+
+  const callingDocs = await CallingData.find(
+    { CampaignId: campaignIdStr, $or: [{ never_bounce: { $exists: false } }, { never_bounce: { $size: 0 } }] },
+    { Contact_ID: 1, Office_Email_1: 1, Office_Email_2: 1, Personal_Email1: 1, Personal_Email2: 1 }
+  ).lean();
+
+  if (!callingDocs.length) {
+    updateMatchJob(jobId, "All contacts already have NeverBounce data.", 100);
+    completeMatchJob(jobId, { totalUpdated: 0, alreadyDone: 0, verified: 0 });
+    return;
+  }
+
+  updateMatchJob(jobId, `Found ${callingDocs.length} contacts to process…`, 5);
+
+  const contactIds = callingDocs.map((d) => d.Contact_ID).filter(Boolean);
+
+  // ── Stage 2: check MasterDB — which ones already have never_bounce ────────
+  updateMatchJob(jobId, "Checking MasterDB for existing NeverBounce data…", 8);
+
+  const masterWithData = await Contact.find(
+    { Contact_ID: { $in: contactIds }, "never_bounce.0": { $exists: true } },
+    { Contact_ID: 1, never_bounce: 1 }
+  ).lean();
+
+  const masterDataMap = new Map(masterWithData.map((c) => [c.Contact_ID, c.never_bounce]));
+  const alreadyInMaster = callingDocs.filter((d) => masterDataMap.has(d.Contact_ID));
+  const needsVerification = callingDocs.filter((d) => !masterDataMap.has(d.Contact_ID));
+
+  // ── Stage 3: quick-sync the contacts already in MasterDB ─────────────────
+  let masterSyncCount = 0;
+  if (alreadyInMaster.length) {
+    updateMatchJob(jobId, `Syncing ${alreadyInMaster.length} contacts from MasterDB cache…`, 10);
+    const quickOps = alreadyInMaster.map((d) => ({
+      updateOne: {
+        filter: { CampaignId: campaignIdStr, Contact_ID: d.Contact_ID },
+        update: { $set: { never_bounce: masterDataMap.get(d.Contact_ID) } },
+      },
+    }));
+    const r = await CallingData.bulkWrite(quickOps, { ordered: false });
+    masterSyncCount = r.modifiedCount;
+  }
+
+  // ── Stage 4: NeverBounce API for contacts with no data anywhere ───────────
+  let totalVerified = 0;
+  let totalUpdated  = 0;
+
+  if (needsVerification.length) {
+    // Priority: Office_Email_1 → Office_Email_2 → Personal_Email1 → Personal_Email2
+    // Pick FIRST non-empty valid email per contact — only 1 email sent to NeverBounce per contact.
+    const emailToContacts = new Map(); // email → [{ contactId, emailField }]
+
+    for (const doc of needsVerification) {
+      let chosenEmail = null;
+      let chosenField = null;
+      for (const field of EMAIL_FIELDS) {
+        const raw = doc[field];
+        if (!raw) continue;
+        const email = raw.toLowerCase().trim();
+        // Basic validity: must contain @ and have chars on both sides
+        if (!email || !email.includes("@") || email.indexOf("@") === 0) continue;
+        chosenEmail = email;
+        chosenField = field;
+        break;
+      }
+      if (!chosenEmail) continue;
+
+      if (!emailToContacts.has(chosenEmail)) emailToContacts.set(chosenEmail, []);
+      emailToContacts.get(chosenEmail).push({ contactId: doc.Contact_ID, emailField: chosenField });
+    }
+
+    const uniqueEmails = [...emailToContacts.keys()];
+    const totalBatches = Math.ceil(uniqueEmails.length / NB_BATCH_SIZE);
+
+    updateMatchJob(
+      jobId,
+      `Submitting ${uniqueEmails.length} emails to NeverBounce (${totalBatches} batch${totalBatches > 1 ? "es" : ""})…`,
+      15
+    );
+
+    for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
+      const batchEmails = uniqueEmails.slice(batchIdx * NB_BATCH_SIZE, (batchIdx + 1) * NB_BATCH_SIZE);
+      const batchLabel  = `Batch ${batchIdx + 1}/${totalBatches}`;
+
+      // Poll progress callback
+      const onProgress = (processed, total, jobStatus) => {
+        const batchPct  = total > 0 ? Math.round((processed / total) * 100) : 0;
+        const overallPct = 15 + Math.round(((batchIdx + batchPct / 100) / totalBatches) * 70);
+        updateMatchJob(jobId, `${batchLabel}: NeverBounce processing… ${batchPct}%`, overallPct);
+      };
+
+      updateMatchJob(jobId, `${batchLabel}: Submitting to NeverBounce…`, 15 + Math.round((batchIdx / totalBatches) * 70));
+
+      // Call NeverBounce — returns Map: email → { result, id }
+      const resultsMap = await verifyEmailBatch(batchEmails, onProgress);
+      totalVerified += resultsMap.size;
+
+      // Build per-contact never_bounce entry from results (1 email per contact)
+      const contactNbMap = new Map(); // contactId → { email, email_field, status, id }
+
+      for (const [email, { result, id }] of resultsMap) {
+        const contacts = emailToContacts.get(email) ?? [];
+        for (const { contactId, emailField } of contacts) {
+          contactNbMap.set(contactId, [{ email, email_field: emailField, status: result, id }]);
+        }
+      }
+
+      if (!contactNbMap.size) continue;
+
+      updateMatchJob(
+        jobId,
+        `${batchLabel}: Updating MasterDB + CallingData…`,
+        15 + Math.round(((batchIdx + 0.9) / totalBatches) * 70)
+      );
+
+      // ── bulkWrite MasterDB ──────────────────────────────────────────────
+      const masterOps = [];
+      for (const [contactId, nbArr] of contactNbMap) {
+        masterOps.push({
+          updateOne: {
+            filter: { Contact_ID: contactId },
+            update: { $set: { never_bounce: nbArr } },
+          },
+        });
+      }
+      await Contact.bulkWrite(masterOps, { ordered: false });
+
+      // ── bulkWrite CallingData ───────────────────────────────────────────
+      const callingOps = [];
+      for (const [contactId, nbArr] of contactNbMap) {
+        callingOps.push({
+          updateOne: {
+            filter: { CampaignId: campaignIdStr, Contact_ID: contactId },
+            update: { $set: { never_bounce: nbArr } },
+          },
+        });
+      }
+      const callingResult = await CallingData.bulkWrite(callingOps, { ordered: false });
+      totalUpdated += callingResult.modifiedCount;
+    }
+  }
+
+  updateMatchJob(
+    jobId,
+    `Done! Synced from MasterDB: ${masterSyncCount} · NeverBounce verified: ${totalVerified} · Updated: ${totalUpdated + masterSyncCount} of ${callingDocs.length}`,
+    99
+  );
+  completeMatchJob(jobId);
+}
+
+/**
+ * POST /filtration/syncNeverBounce/:campaignId
+ * Kicks off an async NeverBounce sync job and returns a jobId for SSE tracking.
+ */
+const syncNeverBounce = asyncHandler(async (req, res) => {
+  const { campaignId } = req.params;
+  const jobId = createMatchJob();
+
+  // Respond immediately — SSE client will track progress
+  // Wrap in { data: ... } so hitApi (res.data.data) stores the jobId correctly in Redux
+  res.json({ success: true, data: { jobId } });
+
+  // Run async (errors caught internally and pushed to SSE)
+  runNeverBounceSync(jobId, campaignId).catch((err) => {
+    console.error("[syncNeverBounce] Fatal:", err.message);
+    failMatchJob(jobId, err.message);
+  });
+});
+
+/**
+ * GET /filtration/neverBounceSyncStatus/:jobId
+ * SSE stream — reuses the same matchJobStore as company matching.
+ */
+const getNeverBounceSyncStatus = (req, res) => {
+  const { jobId } = req.params;
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  const send = (event) => {
+    try {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    } catch {
+      // client disconnected
+    }
+  };
+
+  const listener = (event) => {
+    send(event);
+    if (event.type === "complete" || event.type === "error") {
+      unsubscribeMatchJob(jobId, listener);
+      res.end();
+    }
+  };
+
+  const found = subscribeMatchJob(jobId, listener);
+
+  if (!found) {
+    send({ type: "error", error: "Job not found" });
+    return res.end();
+  }
+
+  req.on("close", () => {
+    unsubscribeMatchJob(jobId, listener);
+  });
+};
+
 export {
   callingDataFilter,
   callingDataFilterLightweight,
@@ -3945,4 +4174,6 @@ export {
   getClientMatchEntries,
   updateFilterTag,
   downloadFilteredData,
+  syncNeverBounce,
+  getNeverBounceSyncStatus,
 };

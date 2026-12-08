@@ -238,6 +238,21 @@ const CallingDataSchema = new mongoose.Schema(
       clientCompanyName:        { type: String, trim: true, default: "" }, // client's own company name
       masterDbMatchedCompanyName: { type: String, trim: true, default: "" }, // name used to match master DB
     },
+
+    // NeverBounce email verification data — synced from MasterDB on assignment or via "Sync NeverBounce" button
+    never_bounce: [
+      {
+        email:       { type: String, trim: true, lowercase: true },
+        email_field: { type: String, trim: true },
+        status: {
+          type: String,
+          trim: true,
+          enum: ["valid", "invalid", "disposable", "catchall", "unknown", null],
+          default: null,
+        },
+        id: { type: String, trim: true },
+      },
+    ],
     discrepencyInData: {
       status: { type: Boolean, default: false },
       chatHistory: { type: Array },

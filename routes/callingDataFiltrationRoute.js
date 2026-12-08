@@ -21,6 +21,8 @@ import {
   getCrossTab,
   updateFilterTag,
   downloadFilteredData,
+  syncNeverBounce,
+  getNeverBounceSyncStatus,
 } from "../controllers/callingDataFiltrationController.js";
 import multer from "multer";
 import { protect, authorize } from "../middleware/authMiddleware.js";
@@ -98,5 +100,7 @@ router.patch("/clientMatchData/:campaignId/action", protect, updateClientMatchAc
 router.get("/crossTab/:campaignFilterId", protect, getCrossTab);
 router.patch("/:filterId/tag", protect, updateFilterTag);
 router.get("/downloadFilteredData", protect, downloadFilteredData);
+router.post("/syncNeverBounce/:campaignId", protect, syncNeverBounce);
+router.get("/neverBounceSyncStatus/:jobId", protect, getNeverBounceSyncStatus);
 
 export default router;
