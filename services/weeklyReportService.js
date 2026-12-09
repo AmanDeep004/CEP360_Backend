@@ -48,51 +48,65 @@ function badge(status) {
   return `<span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;background:${bg};color:#fff;white-space:nowrap;">${status}</span>`;
 }
 
-/** Responsive summary cards — 3 per row on desktop, 2 on mobile */
+/**
+ * Summary cards — 3 per row on desktop, stacks to 1 column on mobile.
+ * Uses class="card-col" which the email wrapper's @media query overrides.
+ * MSO conditional keeps Outlook in 3-column mode (Outlook = desktop anyway).
+ */
 function summaryCards(items) {
-  // Use table layout: 3 columns
   const rows = [];
   for (let i = 0; i < items.length; i += 3) {
     const cells = items.slice(i, i + 3);
-    while (cells.length < 3) cells.push(null); // pad
+    while (cells.length < 3) cells.push(null);
     rows.push(cells);
   }
+
+  const cardCell = (item) => item ? `
+    <td class="card-col" valign="top"
+      style="width:33%;padding:4px;vertical-align:top;display:table-cell;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;width:100%;">
+        <tr><td align="center" bgcolor="#f0fdfa" style="padding:14px 8px;text-align:center;background-color:#f0fdfa;">
+          <p style="margin:0;font-size:24px;font-weight:700;color:${item.color || "#0D9A8F"};font-family:Arial,sans-serif;line-height:1.2;">${item.value}</p>
+          <p style="margin:4px 0 0;font-size:11px;color:#6b7280;line-height:1.4;font-family:Arial,sans-serif;">${item.label}</p>
+        </td></tr>
+      </table>
+    </td>` : `<td class="card-col" style="width:33%;padding:4px;"></td>`;
+
   return `
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;">
-    ${rows.map(row => `
-    <tr>
-      ${row.map(item => item ? `
-      <td width="33%" style="padding:4px;">
-        <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;">
-          <tr><td style="padding:12px 8px;text-align:center;">
-            <div style="font-size:22px;font-weight:700;color:${item.color || "#0D9A8F"};">${item.value}</div>
-            <div style="font-size:11px;color:#6b7280;margin-top:3px;line-height:1.4;">${item.label}</div>
-          </td></tr>
-        </table>
-      </td>` : `<td width="33%" style="padding:4px;"></td>`).join("")}
-    </tr>`).join("")}
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;width:100%;">
+    ${rows.map(row => `<tr>${row.map(cardCell).join("")}</tr>`).join("")}
   </table>`;
 }
 
-/** Data table — scrollable wrapper for small screens */
+/** Data table — horizontally scrollable on mobile */
 function tbl(headers, rows, empty = "No data.") {
   if (!rows.length) return `<p style="color:#9ca3af;font-size:13px;margin:6px 0;font-style:italic;">${empty}</p>`;
   return `
-  <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:8px;">
-    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;min-width:400px;">
-      <thead>
-        <tr style="background:#0D9A8F;">
-          ${headers.map(h => `<th style="color:#fff;padding:8px 10px;text-align:left;font-size:12px;font-weight:700;white-space:nowrap;">${h}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.map((cells, i) => `
-        <tr style="background:${i % 2 === 0 ? "#ffffff" : "#f9fafb"};">
-          ${cells.map(c => `<td style="padding:7px 10px;border-bottom:1px solid #e5e7eb;font-size:12px;vertical-align:top;">${c ?? "—"}</td>`).join("")}
-        </tr>`).join("")}
-      </tbody>
-    </table>
-  </div>`;
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:8px;">
+    <tr><td style="padding:0;">
+      <!--[if !mso]><!-->
+      <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+      <!--<![endif]-->
+        <table cellpadding="0" cellspacing="0" border="0"
+          style="border-collapse:collapse;min-width:400px;width:100%;font-family:Arial,sans-serif;">
+          <thead>
+            <tr bgcolor="#0D9A8F" style="background-color:#0D9A8F;">
+              ${headers.map(h => `<th style="color:#fff;padding:9px 10px;text-align:left;font-size:12px;font-weight:700;white-space:nowrap;background-color:#0D9A8F;">${h}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((cells, i) => `
+            <tr bgcolor="${i % 2 === 0 ? "#ffffff" : "#f9fafb"}" style="background-color:${i % 2 === 0 ? "#ffffff" : "#f9fafb"};">
+              ${cells.map(c => `<td style="padding:7px 10px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#374151;vertical-align:top;">${c ?? "—"}</td>`).join("")}
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      <!--[if !mso]><!-->
+      </div>
+      <!--<![endif]-->
+    </td></tr>
+  </table>`;
 }
 
 function sectionTitle(text) {
@@ -113,7 +127,11 @@ function detailLink(text = "View on Portal") {
   </p>`;
 }
 
-/** PM card — header row + campaign table, fully table-based */
+/**
+ * PM card — header row + campaign table.
+ * Stats row uses class="stat-cell" so they stack vertically on mobile
+ * via the @media query in the email wrapper.
+ */
 function pmCard({ pm, data }) {
   const campRows = [...data.campaigns]
     .sort((a, b) => b.calledWeek - a.calledWeek)
@@ -128,53 +146,52 @@ function pmCard({ pm, data }) {
       pct(c.registrations, c.calledWeek),
     ]);
 
+  const stats = [
+    ["Total Records",   fmt(data.totalRecords),  "#374151"],
+    ["Calls This Week", fmt(data.calledWeek),    "#0D9A8F"],
+    ["Registrations",   fmt(data.registrations), "#16a34a"],
+    ["Reg by Remark",   fmt(data.regByRemark),   "#d97706"],
+    ["Active Agents",   fmt(data.agents),        "#2563eb"],
+  ];
+
   return `
   <table width="100%" cellpadding="0" cellspacing="0" border="0"
-    style="border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;margin-bottom:16px;">
+    style="border:1px solid #e5e7eb;border-radius:8px;margin-bottom:16px;font-family:Arial,sans-serif;">
     <!-- PM header -->
-    <tr style="background:#f0fdfa;">
-      <td style="padding:12px 14px;border-bottom:1px solid #d1fae5;">
-        <table width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td bgcolor="#f0fdfa" style="background-color:#f0fdfa;padding:12px 14px;border-bottom:1px solid #d1fae5;border-radius:8px 8px 0 0;">
+        <!-- PM name + email -->
+        <p style="margin:0 0 2px;font-weight:700;font-size:14px;color:#0D9A8F;font-family:Arial,sans-serif;">${pm.employeeName}</p>
+        <p style="margin:0 0 10px;font-size:11px;color:#6b7280;font-family:Arial,sans-serif;">${pm.email}</p>
+        <!-- Stats — 5 cells, stack on mobile via .stat-cell -->
+        <table cellpadding="0" cellspacing="0" border="0" width="100%">
           <tr>
-            <td>
-              <span style="font-weight:700;font-size:14px;color:#0D9A8F;">${pm.employeeName}</span><br>
-              <span style="font-size:11px;color:#6b7280;">${pm.email}</span>
-            </td>
+            ${stats.map(([lbl, val, col]) => `
+            <td class="stat-cell"
+              style="padding:4px 14px 4px 0;white-space:nowrap;vertical-align:top;font-family:Arial,sans-serif;">
+              <span style="display:block;font-size:10px;color:#6b7280;line-height:1.4;">${lbl}</span>
+              <span style="display:block;font-size:15px;font-weight:700;color:${col};line-height:1.3;">${val}</span>
+            </td>`).join("")}
           </tr>
-          <tr><td style="padding-top:8px;">
-            <table cellpadding="0" cellspacing="0" border="0">
-              <tr>
-                ${[
-                  ["Total Records",   fmt(data.totalRecords),  "#374151"],
-                  ["Calls This Week", fmt(data.calledWeek),    "#0D9A8F"],
-                  ["Registrations",   fmt(data.registrations), "#16a34a"],
-                  ["Reg by Remark",   fmt(data.regByRemark),   "#d97706"],
-                  ["Active Agents",   fmt(data.agents),        "#2563eb"],
-                ].map(([lbl, val, col]) => `
-                <td style="padding:4px 12px 4px 0;white-space:nowrap;">
-                  <span style="font-size:11px;color:#6b7280;">${lbl}</span><br>
-                  <span style="font-size:14px;font-weight:700;color:${col};">${val}</span>
-                </td>`).join("")}
-              </tr>
-            </table>
-          </td></tr>
         </table>
       </td>
     </tr>
     <!-- Campaign table -->
-    <tr><td style="padding:12px 14px;">
-      ${tbl(
-        ["Campaign", "Status", "Total Records", "Calls This Week", "Active Agents", "Registrations", "Reg by Remark", "Conv%"],
-        campRows,
-        "No active campaigns."
-      )}
-    </td></tr>
+    <tr>
+      <td style="padding:12px 14px;">
+        ${tbl(
+          ["Campaign", "Status", "Total Records", "Calls This Week", "Active Agents", "Registrations", "Reg by Remark", "Conv%"],
+          campRows,
+          "No active campaigns."
+        )}
+      </td>
+    </tr>
   </table>`;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export async function sendWeeklyReport() {
+export async function sendWeeklyReport({ testEmail } = {}) {
   const { default: User }        = await import("../models/userModel.js");
   const { default: Campaign }    = await import("../models/campaignModel.js");
   const { default: CallingData } = await import("../models/callingDataModal.js");
@@ -309,8 +326,8 @@ export async function sendWeeklyReport() {
     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:10px;">
       <tr>
         <td style="padding:12px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;text-align:center;">
-          <div style="font-size:28px;font-weight:700;color:#dc2626;">${fmt(masterTotal)}</div>
-          <div style="font-size:12px;color:#6b7280;margin-top:3px;">New contacts added to MasterDB during ${weekLabel}</div>
+          <p style="margin:0;font-size:28px;font-weight:700;color:#dc2626;font-family:Arial,sans-serif;line-height:1.2;">${fmt(masterTotal)}</p>
+          <p style="margin:4px 0 0;font-size:12px;color:#6b7280;font-family:Arial,sans-serif;">New contacts added to MasterDB during ${weekLabel}</p>
         </td>
       </tr>
     </table>
@@ -343,13 +360,13 @@ export async function sendWeeklyReport() {
 
   // ── Final email body ─────────────────────────────────────────────────────────
   const body = `
-    <table width="100%" cellpadding="0" cellspacing="0" border="0">
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,sans-serif;">
       <tr><td>
 
         <!-- Title -->
-        <h2 style="color:#0D9A8F;font-size:18px;font-weight:700;margin:0 0 4px;">Weekly CRM Report</h2>
-        <p style="color:#374151;font-size:14px;font-weight:600;margin:0 0 4px;">${weekLabel}</p>
-        <p style="color:#9ca3af;font-size:12px;margin:0 0 20px;">Generated on ${reportedOn}</p>
+        <p style="color:#0D9A8F;font-size:18px;font-weight:700;margin:0 0 4px;font-family:Arial,sans-serif;">Weekly CRM Report</p>
+        <p style="color:#374151;font-size:14px;font-weight:600;margin:0 0 4px;font-family:Arial,sans-serif;">${weekLabel}</p>
+        <p style="color:#9ca3af;font-size:12px;margin:0 0 20px;font-family:Arial,sans-serif;">Generated on ${reportedOn}</p>
 
         <!-- Summary -->
         ${sectionTitle("Overall Summary")}
@@ -357,10 +374,10 @@ export async function sendWeeklyReport() {
 
         <!-- PM -->
         ${sectionTitle("Program Manager — Weekly Performance (Active Campaigns)")}
-        <p style="font-size:11px;color:#6b7280;margin:-8px 0 12px;line-height:1.6;">
-          <b>Reg by Remark</b>: Agent explicitly selected <em>"Registered"</em> or
-          <em>"Already Registered"</em> as call remark — manually confirmed during call.
-          <b>Registrations</b> = final registration status on contact record
+        <p style="font-size:11px;color:#6b7280;margin:-8px 0 12px;line-height:1.6;font-family:Arial,sans-serif;">
+          <strong>Reg by Remark</strong>: Agent explicitly selected &ldquo;Registered&rdquo; or
+          &ldquo;Already Registered&rdquo; as call remark &mdash; manually confirmed during call.
+          <strong>Registrations</strong> = final registration status on contact record
           (includes external uploads).
         </p>
         ${pmHtml}
@@ -380,11 +397,13 @@ export async function sendWeeklyReport() {
     </table>`;
 
   const dateStr = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  const toAddr  = testEmail || "Smruti.G@kestoneglobal.com";
+  const bccList = testEmail ? [] : ["aman.d@kestoneglobal.com", "ravinders@kestoneglobal.com"];
   await sendEmail(
-    "Smruti.G@kestoneglobal.com",
+    toAddr,
     `CEP360 Weekly Report — ${weekLabel}`,
     body,
-    { trigger: "WEEKLY_REPORT", bcc: ["aman.d@kestoneglobal.com", "ravinders@kestoneglobal.com"] }
+    { trigger: "WEEKLY_REPORT", bcc: bccList }
   );
   console.log(`[WEEKLY-REPORT] Sent at ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`);
 }

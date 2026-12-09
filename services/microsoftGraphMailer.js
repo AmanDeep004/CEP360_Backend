@@ -43,37 +43,90 @@ async function getAccessToken() {
 
 /**
  * Wraps plain HTML content in a Kestone branded email shell.
+ * Fully responsive: table-based layout + MSO conditionals for Outlook
+ * + @media queries for Gmail/Apple Mail/iOS/Android.
  */
 function wrapInBrandTemplate(subject, body) {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
+  <meta name="x-apple-disable-message-reformatting"/>
   <title>${subject}</title>
+  <!--[if mso]>
+  <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+  <![endif]-->
   <style>
-    body { margin: 0; padding: 0; background-color: #f4f6f8; font-family: Arial, sans-serif; }
-    .wrapper { max-width: 600px; margin: 30px auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
-    .header { background-color: #0D9A8F; padding: 24px 32px; }
-    .header img { height: 36px; }
-    .header h1 { color: #ffffff; margin: 8px 0 0; font-size: 18px; font-weight: 600; }
-    .body { padding: 32px; color: #374151; font-size: 14px; line-height: 1.7; }
-    .body h2 { color: #0D9A8F; font-size: 16px; margin-top: 0; }
-    .footer { background-color: #f4f6f8; padding: 16px 32px; font-size: 12px; color: #9ca3af; text-align: center; border-top: 1px solid #e5e7eb; }
+    /* ── Reset ── */
+    body, table, td, p, a, li { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; border-collapse: collapse; }
+    img { -ms-interpolation-mode: bicubic; border: 0; display: block; }
+    body { margin: 0 !important; padding: 0 !important; background-color: #f4f6f8; width: 100% !important; }
+
+    /* ── Mobile overrides ── */
+    @media screen and (max-width: 620px) {
+      .email-outer   { width: 100% !important; }
+      .header-cell   { padding: 16px 20px !important; }
+      .body-cell     { padding: 20px 16px !important; }
+      .footer-cell   { padding: 14px 16px !important; }
+      /* Summary cards: 3-col → 1-col */
+      .card-col      { display: block !important; width: 100% !important; max-width: 100% !important; padding: 4px 0 !important; box-sizing: border-box !important; }
+      /* PM stat cells: horizontal → stacked */
+      .stat-cell     { display: block !important; width: 100% !important; padding: 3px 0 !important; white-space: normal !important; }
+      /* Section headings */
+      .email-h1      { font-size: 15px !important; }
+    }
   </style>
 </head>
-<body>
-  <div class="wrapper">
-    <div class="header">
-      <h1>CEP360 — CRM Notification</h1>
-    </div>
-    <div class="body">
-      ${body}
-    </div>
-    <div class="footer">
-      This is an automated notification from CEP360 CRM &bull; Kestone Global &bull; Do not reply to this email.
-    </div>
-  </div>
+<body style="margin:0;padding:0;background-color:#f4f6f8;width:100%;">
+
+  <!-- Outer background table -->
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f6f8" style="background-color:#f4f6f8;">
+    <tr><td align="center" style="padding:24px 12px;">
+
+      <!-- Outlook width lock -->
+      <!--[if mso]>
+      <table align="center" border="0" cellspacing="0" cellpadding="0" width="600"><tr><td>
+      <![endif]-->
+
+      <!-- Email shell -->
+      <table class="email-outer" width="600" align="center" cellpadding="0" cellspacing="0" border="0"
+        style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+
+        <!-- HEADER -->
+        <tr>
+          <td class="header-cell" bgcolor="#0D9A8F" style="background-color:#0D9A8F;padding:20px 32px;border-radius:8px 8px 0 0;">
+            <h1 class="email-h1" style="color:#ffffff;margin:0;font-size:18px;font-weight:600;font-family:Arial,sans-serif;line-height:1.3;">
+              CEP360 &mdash; CRM Notification
+            </h1>
+          </td>
+        </tr>
+
+        <!-- BODY -->
+        <tr>
+          <td class="body-cell" bgcolor="#ffffff" style="background-color:#ffffff;padding:28px 32px;color:#374151;font-family:Arial,sans-serif;font-size:14px;line-height:1.7;">
+            ${body}
+          </td>
+        </tr>
+
+        <!-- FOOTER -->
+        <tr>
+          <td class="footer-cell" bgcolor="#f4f6f8" style="background-color:#f4f6f8;padding:16px 32px;font-size:12px;color:#9ca3af;text-align:center;border-top:1px solid #e5e7eb;border-radius:0 0 8px 8px;font-family:Arial,sans-serif;">
+            This is an automated notification from CEP360 CRM &bull; Kestone Global &bull; Do not reply to this email.
+          </td>
+        </tr>
+
+      </table>
+
+      <!--[if mso]>
+      </td></tr></table>
+      <![endif]-->
+
+    </td></tr>
+  </table>
+
 </body>
 </html>`;
 }
